@@ -195,8 +195,11 @@ export default function VideoDetailPage({ params }: VideoDetailPageProps) {
         {/* Overview Card - Video metadata */}
         <OverviewCard video={video} />
 
-        {/* Section Progress (shown when in Sections in creation status) */}
-        {video.status === "Sections in creation" && video.total_sections > 0 && (
+        {/* Section Progress (shown during section-related statuses) */}
+        {video.total_sections > 0 &&
+          ["Sections in creation", "Sections in progress", "Sections done"].some(
+            (s) => video.status.toLowerCase().includes(s.toLowerCase()) || s.toLowerCase().includes(video.status.toLowerCase())
+          ) && (
           <div className="rounded-lg border border-zinc-800/50 bg-zinc-900/50 p-6">
             <SectionProgress
               currentSection={video.current_section}

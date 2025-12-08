@@ -20,23 +20,39 @@ interface ScriptSectionProps {
 }
 
 // Determine script status based on project status
-const getScriptStatus = (status: string) => {
+const getScriptStatus = (status: string): { label: string; color: "green" | "blue" | "yellow" } => {
+  const normalizedStatus = status.toLowerCase();
+
+  // Script is finished when we reach these statuses
   const finishedStatuses = [
-    "Ready for Voiceover",
-    "Voiceover in progress",
-    "Voiceover done",
-    "Images generating",
-    "Video assembly",
-    "Video Assembly in progress",
-    "Video Assembly done",
-    "Thumbnail creation",
-    "Upload pending",
-    "Published",
+    "ready for voiceover",
+    "voiceover in progress",
+    "voiceover done",
+    "images generating",
+    "video assembly",
+    "video assembly in progress",
+    "video assembly done",
+    "thumbnail creation",
+    "upload pending",
+    "published",
   ];
 
-  if (finishedStatuses.includes(status)) {
+  // Script is in progress during these statuses
+  const inProgressStatuses = [
+    "sections in creation",
+    "sections in progress",
+    "sections done",
+    "script assembly",
+  ];
+
+  if (finishedStatuses.some((s) => normalizedStatus.includes(s) || s.includes(normalizedStatus))) {
     return { label: "Finished", color: "green" };
   }
+
+  if (inProgressStatuses.some((s) => normalizedStatus.includes(s) || s.includes(normalizedStatus))) {
+    return { label: "In Progress", color: "blue" };
+  }
+
   return { label: "Pending", color: "yellow" };
 };
 
@@ -139,6 +155,10 @@ export function ScriptSection({
             </span>
           ) : scriptStatus.color === "green" ? (
             <span className="inline-flex items-center rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2 py-0.5 text-xs text-emerald-400">
+              {scriptStatus.label}
+            </span>
+          ) : scriptStatus.color === "blue" ? (
+            <span className="inline-flex items-center rounded-full bg-cyan-500/10 border border-cyan-500/30 px-2 py-0.5 text-xs text-cyan-400">
               {scriptStatus.label}
             </span>
           ) : (

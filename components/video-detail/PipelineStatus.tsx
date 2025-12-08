@@ -2,87 +2,180 @@
 
 import { Check, X, Circle } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { VideoStatus, PIPELINE_STAGES, PIPELINE_STAGE_CONFIG } from "@/lib/types";
 
 interface PipelineStatusProps {
-  status: VideoStatus;
+  status: string;
   videoStatus?: string | null;
 }
 
-// Video Generation sub-statuses for display
-const VIDEO_GEN_STATUSES = ["Section Chunking", "Rendering", "Finalizing", "Video Finished"];
+// Define all statuses in order for proper progression tracking
+const ALL_STATUSES = [
+  "Outline in progress",
+  "Outline done",
+  "Sections in creation",
+  "Sections in progress", // Alternative naming
+  "Sections done",
+  "Script Assembly",
+  "Ready for Voiceover",
+  "Voiceover in progress",
+  "Voiceover done",
+  "Images generating",
+  "Video assembly",
+  "Thumbnail creation",
+  "Upload pending",
+  "Published",
+];
 
-// Get stage status based on main status and video status
-function getStageState(
-  stageKey: string,
-  mainStatus: VideoStatus,
-  videoStatus: string | null
+// Pipeline stages with their associated statuses
+const PIPELINE_STAGES = [
+  {
+    key: "outline",
+    label: "Outline",
+    statuses: ["Outline in progress", "Outline done"],
+  },
+  {
+    key: "sections",
+    label: "Sections",
+    statuses: ["Sections in creation", "Sections in progress", "Sections done"],
+  },
+  {
+    key: "script",
+    label: "Script",
+    statuses: ["Script Assembly", "Ready for Voiceover"],
+  },
+  {
+    key: "voiceover",
+    label: "Voiceover",
+    statuses: ["Voiceover in progress", "Voiceover done"],
+  },
+  {
+    key: "images",
+    label: "Images",
+    statuses: ["Images generating"],
+  },
+  {
+    key: "video-assembly",
+    label: "Video Assembly",
+    statuses: ["Video assembly"],
+  },
+  {
+    key: "video-gen",
+    label: "Video Generation",
+    statuses: ["Section Chunking", "Rendering", "Finalizing", "Video Finished"],
+  },
+  {
+    key: "thumbnail",
+    label: "Thumbnail",
+    statuses: ["Thumbnail creation"],
+  },
+  {
+    key: "upload",
+    label: "Upload",
+    statuses: ["Upload pending"],
+  },
+  {
+    key: "published",
+    label: "Published",
+    statuses: ["Published"],
+  },
+];
+
+function normalizeStatus(status: string): string {
+  return status.toLowerCase().trim();
+}
+
+function getStatusIndex(status: string): number {
+  const normalized = normalizeStatus(status);
+  const index = ALL_STATUSES.findIndex((s) => normalizeStatus(s) === normalized);
+
+  // Handle alternative status names
+  if (index === -1) {
+    if (normalized.includes("section") && normalized.includes("progress")) {
+      return ALL_STATUSES.findIndex(
+        (s) => normalizeStatus(s) === "sections in creation"
+      );
+    }
+    if (normalized.includes("outline") && normalized.includes("progress")) {
+      return 0;
+    }
+  }
+
+  return index;
+}
+
+function getStageStatus(
+  currentStatus: string,
+  videoStatus: string | null,
+  stage: (typeof PIPELINE_STAGES)[0]
 ): "completed" | "current" | "pending" | "failed" {
-  const isFailed = mainStatus === "Failed";
-  if (isFailed) return stageKey === "outline" ? "failed" : "pending";
+  // Check for failed status
+  if (normalizeStatus(currentStatus) === "failed") {
+    return stage.key === "outline" ? "failed" : "pending";
+  }
 
-  // Special handling for Video Generation stage
-  if (stageKey === "video-generation") {
+  // Special handling for Video Generation stage - check videoStatus
+  if (stage.key === "video-gen") {
     if (!videoStatus) return "pending";
-    if (videoStatus === "Video Finished") return "completed";
-    if (videoStatus === "Video Failed") return "failed";
-    if (VIDEO_GEN_STATUSES.includes(videoStatus)) return "current";
+
+    const normalizedVideoStatus = normalizeStatus(videoStatus);
+
+    if (normalizedVideoStatus === "video finished") {
+      return "completed";
+    }
+    if (normalizedVideoStatus === "video failed") {
+      return "failed";
+    }
+    if (stage.statuses.some((s) => normalizeStatus(s) === normalizedVideoStatus)) {
+      return "current";
+    }
     return "pending";
   }
 
-  // For other stages, use the stage config to determine status
-  const stageConfig = PIPELINE_STAGE_CONFIG.find(s => s.key === stageKey);
-  if (!stageConfig) return "pending";
+  // For all other stages, use main status
+  const currentIndex = getStatusIndex(currentStatus);
 
-  // Get all non-video-generation statuses in order
-  const allMainStatuses: string[] = [];
-  PIPELINE_STAGE_CONFIG.forEach(config => {
-    if (config.key !== "video-generation") {
-      allMainStatuses.push(...config.statuses);
+  if (currentIndex === -1) {
+    // Unknown status - check if it matches any stage directly
+    const normalizedCurrent = normalizeStatus(currentStatus);
+    if (stage.statuses.some((s) => normalizeStatus(s) === normalizedCurrent)) {
+      return "current";
     }
-  });
-
-  const currentStatusIndex = allMainStatuses.indexOf(mainStatus);
-  const stageStartIndex = allMainStatuses.indexOf(stageConfig.statuses[0]);
-  const stageEndIndex = allMainStatuses.indexOf(stageConfig.statuses[stageConfig.statuses.length - 1]);
-
-  // Status not found in main statuses (might be Failed or unknown)
-  if (currentStatusIndex < 0) return "pending";
-
-  // Past this stage
-  if (currentStatusIndex > stageEndIndex) return "completed";
-
-  // Currently in this stage
-  if (currentStatusIndex >= stageStartIndex && currentStatusIndex <= stageEndIndex) {
-    // Check if it's a "done" status within the stage
-    const doneStatuses = ["Outline done", "Sections done", "Ready for Voiceover", "Voiceover done"];
-    if (doneStatuses.includes(mainStatus) && currentStatusIndex === stageEndIndex) {
-      return "completed";
-    }
-    return "current";
+    return "pending";
   }
 
-  return "pending";
+  // Find the index range for this stage
+  const stageStartIndex = getStatusIndex(stage.statuses[0]);
+  const stageEndIndex = getStatusIndex(stage.statuses[stage.statuses.length - 1]);
+
+  if (stageStartIndex === -1 || stageEndIndex === -1) {
+    return "pending";
+  }
+
+  // Determine stage status based on current position
+  if (currentIndex > stageEndIndex) {
+    return "completed";
+  } else if (currentIndex >= stageStartIndex && currentIndex <= stageEndIndex) {
+    return "current";
+  } else {
+    return "pending";
+  }
 }
 
 export function PipelineStatus({ status, videoStatus }: PipelineStatusProps) {
-  // Build stage display info
-  const stages = PIPELINE_STAGES.map((stage, index) => {
-    const stageConfig = PIPELINE_STAGE_CONFIG[index];
-    const stageKey = stageConfig?.key || stage.toLowerCase().replace(" ", "-");
-    const state = getStageState(stageKey, status, videoStatus || null);
+  const stages = PIPELINE_STAGES.map((stage) => {
+    const stageStatus = getStageStatus(status, videoStatus || null, stage);
 
     // For Video Generation stage, show the sub-status
-    let displayLabel: string = stage;
-    if (stageKey === "video-generation" && videoStatus && state === "current") {
-      displayLabel = `${stage} (${videoStatus}...)`;
+    let displayLabel: string = stage.label;
+    if (stage.key === "video-gen" && videoStatus && stageStatus === "current") {
+      displayLabel = `${stage.label} (${videoStatus}...)`;
     }
 
     return {
-      key: stageKey,
-      label: stage,
+      key: stage.key,
+      label: stage.label,
       displayLabel,
-      state,
+      state: stageStatus,
     };
   });
 
@@ -114,8 +207,10 @@ export function PipelineStatus({ status, videoStatus }: PipelineStatusProps) {
                   <div
                     className={cn(
                       "relative z-10 flex h-8 w-8 items-center justify-center rounded-full border-2 transition-all",
-                      isComplete && "border-emerald-500 bg-emerald-500/20 text-emerald-400",
-                      isCurrent && "border-cyan-500 bg-cyan-500/20 text-cyan-400 shadow-lg shadow-cyan-500/20",
+                      isComplete &&
+                        "border-emerald-500 bg-emerald-500/20 text-emerald-400",
+                      isCurrent &&
+                        "border-cyan-500 bg-cyan-500/20 text-cyan-400 shadow-lg shadow-cyan-500/20",
                       isPending && "border-zinc-700 bg-zinc-900 text-zinc-600",
                       isStgFailed && "border-red-500 bg-red-500/20 text-red-400"
                     )}
@@ -174,8 +269,10 @@ export function PipelineStatus({ status, videoStatus }: PipelineStatusProps) {
                 <div
                   className={cn(
                     "relative z-10 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full border-2 transition-all",
-                    isComplete && "border-emerald-500 bg-emerald-500/20 text-emerald-400",
-                    isCurrent && "border-cyan-500 bg-cyan-500/20 text-cyan-400 shadow-lg shadow-cyan-500/20",
+                    isComplete &&
+                      "border-emerald-500 bg-emerald-500/20 text-emerald-400",
+                    isCurrent &&
+                      "border-cyan-500 bg-cyan-500/20 text-cyan-400 shadow-lg shadow-cyan-500/20",
                     isPending && "border-zinc-700 bg-zinc-900 text-zinc-600",
                     isStgFailed && "border-red-500 bg-red-500/20 text-red-400"
                   )}
@@ -207,6 +304,20 @@ export function PipelineStatus({ status, videoStatus }: PipelineStatusProps) {
             );
           })}
         </div>
+      </div>
+
+      {/* Current Status Display */}
+      <div className="mt-6 pt-4 border-t border-zinc-800">
+        <div className="flex justify-between text-xs">
+          <span className="text-zinc-500">Current Status:</span>
+          <span className="text-zinc-300">{status}</span>
+        </div>
+        {videoStatus && (
+          <div className="flex justify-between text-xs mt-1">
+            <span className="text-zinc-500">Video Status:</span>
+            <span className="text-zinc-300">{videoStatus}</span>
+          </div>
+        )}
       </div>
     </div>
   );
